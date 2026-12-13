@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Koyu mod pencere zemini: tasarım ekibinin #16141F ana arka planı. -->
+    <color name="yuni_window_background">#FF16141F</color>
+    <color name="yuni_purple">#FF6D5EC8</color>
+</resources>

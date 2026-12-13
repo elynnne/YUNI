@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Uygulama içi tüm metinler TR/EN olarak i18n/AppStrings.kt içinde tutulur.
+         Burada yalnızca sistemin (launcher) okuduğu uygulama adı bulunur. -->
+    <string name="app_name">YUNI</string>
+</resources>

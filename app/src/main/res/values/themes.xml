@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose tarafında tema YuniTheme ile uygulanır; bu XML tema yalnızca pencere zeminini ayarlar. -->
+    <style name="Theme.YeditepeKulup" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/yuni_window_background</item>
+        <item name="android:colorAccent">@color/yuni_purple</item>
+    </style>
+</resources>

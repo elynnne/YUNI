@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose açılmadan önceki pencere zemini (açık mod: yumuşak açık ton). -->
+    <color name="yuni_window_background">#FFF7F8FF</color>
+    <color name="yuni_purple">#FF6D5EC8</color>
+</resources>
