@@ -1,0 +1,484 @@
+rules_version = '2';
+
+// =====================================================================
+// YUNI / Yeditepe Kulüp — Cloud Firestore güvenlik kuralları
+// Yayınlama: Firebase Console > Firestore Database > Rules (yapıştır > Publish)
+//            veya: firebase deploy --only firestore:rules
+// =====================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------
+    // Ortak yardımcılar
+    // ------------------------------------------------------------------
+
+    // Doğrulanmış (veya demo) @std.yeditepe.edu.tr kullanıcısı.
+    function isVerifiedStudent() {
+      return request.auth != null
+        && request.auth.token.email.matches('.*@std\\.yeditepe\\.edu\\.tr$')
+        && (request.auth.token.email_verified == true
+            || request.auth.token.email in ['ogrenci@std.yeditepe.edu.tr', 'baskan@std.yeditepe.edu.tr']);
+    }
+
+    // Okul e-postalı ama henüz doğrulanmamış olabilecek kullanıcı.
+    // YALNIZCA kayıt anındaki profil oluşturma ve öğrenci no benzersizlik kontrolü için kullanılır.
+    function isSchoolUser() {
+      return request.auth != null
+        && request.auth.token.email.matches('.*@std\\.yeditepe\\.edu\\.tr$');
+    }
+
+    function isDemoUser() {
+      return request.auth.token.email in ['ogrenci@std.yeditepe.edu.tr', 'baskan@std.yeditepe.edu.tr'];
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function currentUser() {
+      return get(userPath()).data;
+    }
+
+    function isPresidentOf(clubId) {
+      return exists(userPath())
+        && currentUser().role == 'club_president'
+        && currentUser().managedClubId == clubId;
+    }
+
+    // Güncel 57 kulübün kimlikleri (SeedClubs.kt ile birebir aynı).
+    function clubIds() {
+      return [
+        'informatics_club',
+        'ieee_student_branch',
+        'engineering_club',
+        'ai_data_science_club',
+        'game_dev_esports_club',
+        'genetics_bioengineering_club',
+        'aviation_space_club',
+        'scifi_fantasy_club',
+        'business_club',
+        'economics_club',
+        'entrepreneurship_club',
+        'finance_investment_club',
+        'logistics_club',
+        'international_trade_club',
+        'political_science_ir_club',
+        'law_club',
+        'model_un_club',
+        'debate_club',
+        'theatre_club',
+        'music_club',
+        'dance_club',
+        'folk_dance_folklore_club',
+        'photography_club',
+        'cinema_club',
+        'fine_arts_club',
+        'architecture_design_club',
+        'fashion_textile_design_club',
+        'literature_club',
+        'communication_club',
+        'public_relations_club',
+        'gastronomy_culinary_club',
+        'medical_students_association',
+        'dentistry_club',
+        'pharmacy_club',
+        'nutrition_dietetics_club',
+        'physiotherapy_club',
+        'nursing_club',
+        'psychology_club',
+        'ataturkist_thought_club',
+        'social_support_club',
+        'animal_rights_nature_club',
+        'environment_sustainability_club',
+        'young_red_crescent_club',
+        'losev_club',
+        'community_volunteers_club',
+        'philosophy_club',
+        'history_club',
+        'sociology_anthropology_club',
+        'erasmus_student_network',
+        'outdoor_sports_club',
+        'sailing_maritime_club',
+        'underwater_sports_club',
+        'ski_snowboard_club',
+        'tennis_club',
+        'motorsports_automotive_club',
+        'chess_club',
+        'culture_travel_club'
+      ];
+    }
+
+    // SEED_VERSION 1 kulüp kimliklerinin güncel karşılıkları (LegacyClubIds.kt ile birebir aynı).
+    // Yalnızca kullanıcının kendi eski verisini (başkanlık, üyelik, başvuru) taşımasına izin vermek için.
+    function legacyClubMap() {
+      return {
+        'architecture_society': 'architecture_design_club',
+        'artractive_art_club': 'fine_arts_club',
+        'ataturks_thought_club': 'ataturkist_thought_club',
+        'automotive_club': 'motorsports_automotive_club',
+        'biotechnology_club': 'genetics_bioengineering_club',
+        'civil_engineering_society': 'engineering_club',
+        'computer_society': 'informatics_club',
+        'culture_and_events_club': 'culture_travel_club',
+        'e_commerce_club': 'business_club',
+        'e_sport_club': 'game_dev_esports_club',
+        'economics_and_finance_club': 'economics_club',
+        'education_research_club': 'community_volunteers_club',
+        'environment_and_ecology_club': 'environment_sustainability_club',
+        'folklore_club': 'folk_dance_folklore_club',
+        'game_development_and_animation_club': 'game_dev_esports_club',
+        'leadership_and_entrepreneurship_club': 'entrepreneurship_club',
+        'medicine_club': 'medical_students_association',
+        'natural_disaster_search_and_rescue_club': 'young_red_crescent_club',
+        'ombudsman_club': 'law_club',
+        'science_club': 'engineering_club',
+        'science_fiction_club': 'scifi_fantasy_club',
+        'social_sciences_club': 'sociology_anthropology_club',
+        'society_of_mechanical_engineering': 'engineering_club',
+        'sports_club': 'outdoor_sports_club',
+        'systems_engineering_society': 'ieee_student_branch',
+        'wish_volunteers_club': 'community_volunteers_club',
+        'women_in_business_club': 'business_club',
+        'y_mun': 'model_un_club',
+        'yuses': 'engineering_club',
+        'yutech_technology_club': 'informatics_club',
+        'yeditepe_international_students_society': 'erasmus_student_network',
+        'yunity_club': 'social_support_club'
+      };
+    }
+
+    // İstek belgelerine kopyalanan öğrenci bilgileri users/{uid} ile eşleşmeli.
+    function studentFieldsMatch() {
+      let u = currentUser();
+      return request.resource.data.studentName == u.fullName
+        && request.resource.data.studentDepartment == u.department
+        && request.resource.data.studentEmail == u.email;
+    }
+
+    // ------------------------------------------------------------------
+    // users/{uid}
+    // ------------------------------------------------------------------
+    function validNewUser(userId) {
+      let d = request.resource.data;
+      return d.keys().hasAll(['fullName', 'email', 'studentNumber', 'department', 'role', 'managedClubId', 'createdAt'])
+        && d.fullName is string && d.fullName.size() >= 3 && d.fullName.size() <= 100
+        && d.studentNumber is string && d.studentNumber.matches('^[0-9]{11}$')
+        && d.department is string && d.department.size() > 0 && d.department.size() <= 100
+        && d.email == request.auth.token.email
+        && d.createdAt == request.time
+        && ((d.role == 'student' && d.managedClubId == null)
+            || (d.role == 'club_president' && d.managedClubId in clubIds()))
+        && (isDemoUser()
+            || (existsAfter(/databases/$(database)/documents/student_numbers/$(d.studentNumber))
+                && getAfter(/databases/$(database)/documents/student_numbers/$(d.studentNumber)).data.uid == userId));
+    }
+
+    match /users/{userId} {
+      allow get: if isVerifiedStudent() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isSchoolUser() && request.auth.uid == userId && validNewUser(userId);
+      // Kulüp listesi v2 geçişi: listeden kalkan eski kulübü yöneten başkan, kendi managedClubId alanını
+      // yalnızca legacyClubMap() içindeki güncel karşılığına taşıyabilir (başka hiçbir alan değişemez).
+      allow update: if isVerifiedStudent()
+        && request.auth.uid == userId
+        && resource.data.role == 'club_president'
+        && !(resource.data.managedClubId in clubIds())
+        && request.resource.data.managedClubId == legacyClubMap().get(resource.data.managedClubId, '')
+        && request.resource.data.managedClubId in clubIds()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['managedClubId']);
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // student_numbers/{no}  (yardımcı benzersizlik indeksi -> { uid })
+    // ------------------------------------------------------------------
+    match /student_numbers/{studentNumber} {
+      allow get: if isSchoolUser();
+      allow list: if false;
+      allow create: if isSchoolUser()
+        && studentNumber.matches('^[0-9]{11}$')
+        && request.resource.data.uid == request.auth.uid
+        && existsAfter(userPath())
+        && getAfter(userPath()).data.studentNumber == studentNumber;
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // clubs/{clubId}
+    // ------------------------------------------------------------------
+    function isLeavingMember(clubId) {
+      let membershipPath = /databases/$(database)/documents/club_memberships/$(clubId + '_' + request.auth.uid);
+      return request.resource.data.memberCount == resource.data.memberCount - 1
+        && exists(membershipPath)
+        && get(membershipPath).data.status == 'approved'
+        && !existsAfter(membershipPath);
+    }
+
+    // DatabaseSeeder v2: eski sürümle yazılmış kulübün adları/açıklamaları bir kez güncellenebilir.
+    // memberCount bu güncellemede DEĞİŞTİRİLEMEZ (üye sayısı korunur).
+    function isClubSeedMigration(clubId) {
+      return clubId in clubIds()
+        && resource.data.get('seedVersion', 1) < 2
+        && request.resource.data.seedVersion == 2
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['name', 'nameTr', 'shortName', 'category', 'descriptionTr', 'descriptionEn', 'seeded', 'seedVersion']);
+    }
+
+    match /clubs/{clubId} {
+      allow read: if isVerifiedStudent();
+      // DatabaseSeeder: yalnızca güncel 57 kulüp kimliği ve yalnızca belge yokken.
+      allow create: if isVerifiedStudent()
+        && clubId in clubIds()
+        && request.resource.data.seeded == true
+        && request.resource.data.seedVersion == 2
+        && request.resource.data.name is string
+        && request.resource.data.nameTr is string
+        && request.resource.data.memberCount is int
+        && request.resource.data.memberCount >= 0;
+      allow update: if isVerifiedStudent() && (
+          // Üye sayısı: başkan (onay/ret) veya ayrılan üye (-1, üyelik belgesi aynı yazmada siliniyor).
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
+            && request.resource.data.memberCount is int
+            && request.resource.data.memberCount >= 0
+            && (isPresidentOf(clubId) || isLeavingMember(clubId)))
+          ||
+          isClubSeedMigration(clubId)
+        );
+      // Yalnızca güncel listede OLMAYAN eski tohum kulüpleri silinebilir (DatabaseSeeder v2 temizliği).
+      allow delete: if isVerifiedStudent()
+        && !(clubId in clubIds())
+        && resource.data.seeded == true;
+    }
+
+    // ------------------------------------------------------------------
+    // events/{eventId}
+    // ------------------------------------------------------------------
+    function isSeedEvent(eventId) {
+      let d = request.resource.data;
+      return (eventId.matches('^seed_[0-9]{3}$') || eventId.matches('^demo_[0-9]{2}$'))
+        && d.seeded == true
+        && d.seedVersion == 2
+        && d.clubId in clubIds()
+        && d.capacity is int && d.capacity > 0
+        && d.approvedCount is int && d.approvedCount >= 0 && d.approvedCount <= d.capacity;
+    }
+
+    function isPresidentEventCreate() {
+      let d = request.resource.data;
+      return isPresidentOf(d.clubId)
+        && d.seeded == false
+        && d.title is string && d.title.size() >= 3 && d.title.size() <= 120
+        && d.description is string && d.description.size() >= 1 && d.description.size() <= 2000
+        && d.location is string && d.location.size() >= 2
+        && d.capacity is int && d.capacity > 0 && d.capacity <= 5000
+        && d.approvedCount == 0
+        && d.startAt is timestamp && d.startAt > request.time
+        && d.createdBy == request.auth.uid;
+    }
+
+    // Başkanın katılım onayı/reddi: yalnızca approvedCount değişir, 0..capacity aralığında kalır.
+    function isPresidentCounterUpdate() {
+      return isPresidentOf(resource.data.clubId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approvedCount'])
+        && request.resource.data.approvedCount is int
+        && request.resource.data.approvedCount >= 0
+        && request.resource.data.approvedCount <= resource.data.capacity;
+    }
+
+    // Başkanın etkinlik düzenlemesi: kulüp ve onaylı sayı değişmez; kontenjan >= onaylı sayı;
+    // başlangıç zamanı değiştiriliyorsa gelecekte olmalı.
+    function isPresidentEventEdit() {
+      let d = request.resource.data;
+      return isPresidentOf(resource.data.clubId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['title', 'description', 'descriptionEn', 'date', 'startTime', 'startAt', 'location', 'capacity'])
+        && d.capacity is int && d.capacity > 0 && d.capacity <= 5000
+        && d.capacity >= resource.data.approvedCount
+        && (d.startAt == resource.data.startAt || (d.startAt is timestamp && d.startAt > request.time));
+    }
+
+    // DatabaseSeeder v2: eski tohum etkinliğinin kulüp kimliği yeni 57 kulüpten birine taşınır (bir kez).
+    function isEventSeedMigration() {
+      return resource.data.seeded == true
+        && resource.data.get('seedVersion', 1) < 2
+        && request.resource.data.seedVersion == 2
+        && request.resource.data.clubId in clubIds()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clubId', 'clubName', 'seedVersion']);
+    }
+
+    match /events/{eventId} {
+      allow read: if isVerifiedStudent();
+      allow create: if isVerifiedStudent() && (isSeedEvent(eventId) || isPresidentEventCreate());
+      allow update: if isVerifiedStudent()
+        && (isEventSeedMigration() || isPresidentCounterUpdate() || isPresidentEventEdit());
+      allow delete: if isVerifiedStudent() && isPresidentOf(resource.data.clubId);
+    }
+
+    // ------------------------------------------------------------------
+    // participation_requests/{eventId}_{uid}
+    // ------------------------------------------------------------------
+    function validParticipation(requestId) {
+      let d = request.resource.data;
+      let eventPath = /databases/$(database)/documents/events/$(d.eventId);
+      return requestId == d.eventId + '_' + request.auth.uid
+        && d.uid == request.auth.uid
+        && d.status == 'pending'
+        && exists(eventPath)
+        && get(eventPath).data.clubId == d.clubId
+        && get(eventPath).data.startAt > request.time
+        && get(eventPath).data.approvedCount < get(eventPath).data.capacity
+        && studentFieldsMatch()
+        && d.createdAt == request.time;
+    }
+
+    match /participation_requests/{requestId} {
+      allow get: if isVerifiedStudent()
+        && (resource == null
+            || resource.data.uid == request.auth.uid
+            || isPresidentOf(resource.data.clubId));
+      allow list: if isVerifiedStudent()
+        && (resource.data.uid == request.auth.uid || isPresidentOf(resource.data.clubId));
+      allow create: if isVerifiedStudent() && validParticipation(requestId);
+      allow update: if isVerifiedStudent() && (
+          // Kulüp başkanı: yalnızca durum
+          (isPresidentOf(resource.data.clubId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && request.resource.data.status in ['pending', 'approved', 'rejected'])
+          ||
+          // Sahibi: reddedilen başvuruyu yeniden "pending" yapabilir
+          (resource.data.uid == request.auth.uid
+            && resource.data.status == 'rejected'
+            && validParticipation(requestId))
+          ||
+          // Sahibi: eski (v1) kulüp kimliğini etkinliğin güncel kulübüyle eşitleyebilir
+          (resource.data.uid == request.auth.uid
+            && !(resource.data.clubId in clubIds())
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clubId', 'clubName'])
+            && request.resource.data.clubId in clubIds()
+            && request.resource.data.clubId == get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.clubId)
+        );
+      allow delete: if isVerifiedStudent() && (
+          // Sahibi: yalnızca bekleyen ve tarihi geçmemiş başvuruyu geri çekebilir
+          (resource.data.uid == request.auth.uid
+            && resource.data.status == 'pending'
+            && get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.startAt > request.time)
+          ||
+          // Kulüp başkanı: etkinlik silinirken başvuruları temizleyebilir
+          isPresidentOf(resource.data.clubId)
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // club_memberships/{clubId}_{uid}
+    // ------------------------------------------------------------------
+    function validMembership(membershipId) {
+      let d = request.resource.data;
+      return membershipId == d.clubId + '_' + request.auth.uid
+        && d.uid == request.auth.uid
+        && d.status == 'pending'
+        && d.clubId in clubIds()
+        && studentFieldsMatch()
+        && d.createdAt == request.time;
+    }
+
+    // Eski (v1) kulübe ait kendi üyelik belgesini aynı durumla güncel kulübe taşıma.
+    function isLegacyMembershipMove(membershipId) {
+      let d = request.resource.data;
+      let oldPath = /databases/$(database)/documents/club_memberships/$(d.migratedFrom);
+      return d.migratedFrom is string
+        && membershipId == d.clubId + '_' + request.auth.uid
+        && d.uid == request.auth.uid
+        && d.clubId in clubIds()
+        && exists(oldPath)
+        && get(oldPath).data.uid == request.auth.uid
+        && !(get(oldPath).data.clubId in clubIds())
+        && legacyClubMap().get(get(oldPath).data.clubId, '') == d.clubId
+        && d.status == get(oldPath).data.status
+        && studentFieldsMatch()
+        && !existsAfter(oldPath);
+    }
+
+    function memberCountDecremented(clubId) {
+      let clubPath = /databases/$(database)/documents/clubs/$(clubId);
+      return getAfter(clubPath).data.memberCount == get(clubPath).data.memberCount - 1;
+    }
+
+    match /club_memberships/{membershipId} {
+      allow get: if isVerifiedStudent()
+        && (resource == null
+            || resource.data.uid == request.auth.uid
+            || isPresidentOf(resource.data.clubId));
+      allow list: if isVerifiedStudent()
+        && (resource.data.uid == request.auth.uid || isPresidentOf(resource.data.clubId));
+      allow create: if isVerifiedStudent() && (validMembership(membershipId) || isLegacyMembershipMove(membershipId));
+      allow update: if isVerifiedStudent() && (
+          // Yalnızca ilgili kulübün başkanı ve yalnızca durum alanı
+          (isPresidentOf(resource.data.clubId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && request.resource.data.status in ['pending', 'approved', 'rejected'])
+          ||
+          // Sahibi: reddedilen isteği yeniden gönderebilir ("Yeniden katıl")
+          (resource.data.uid == request.auth.uid
+            && resource.data.status == 'rejected'
+            && validMembership(membershipId))
+        );
+      allow delete: if isVerifiedStudent() && (
+          // Sahibi: geri çekme (pending/rejected), ayrılma (approved -> aynı yazmada üye sayısı -1)
+          // veya listeden kalkmış eski (v1) kulübe ait belgeyi temizleme
+          (resource.data.uid == request.auth.uid
+            && (resource.data.status != 'approved'
+                || !(resource.data.clubId in clubIds())
+                || memberCountDecremented(resource.data.clubId)))
+          ||
+          isPresidentOf(resource.data.clubId)
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // event_comments/{commentId}
+    // ------------------------------------------------------------------
+    match /event_comments/{commentId} {
+      allow read: if isVerifiedStudent();
+      allow create: if isVerifiedStudent()
+        && request.resource.data.keys().hasOnly(['eventId', 'authorUid', 'authorName', 'text', 'createdAt'])
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.authorName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.fullName
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 500
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/events/$(request.resource.data.eventId));
+      allow update: if false;
+      allow delete: if isVerifiedStudent() && resource.data.authorUid == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // suggestions/{suggestionId}
+    // ------------------------------------------------------------------
+    match /suggestions/{suggestionId} {
+      allow read: if isVerifiedStudent();
+      allow create: if isVerifiedStudent()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.supporterUids == []
+        && request.resource.data.authorName == currentUser().fullName
+        && request.resource.data.clubId in clubIds()
+        && request.resource.data.idea is string
+        && request.resource.data.idea.size() >= 3
+        && request.resource.data.idea.size() <= 120
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      // Yalnızca supporterUids; ve yalnızca kendi uid'ini ekleme ya da çıkarma (set farkı).
+      allow update: if isVerifiedStudent()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['supporterUids'])
+        && (
+          (request.resource.data.supporterUids.toSet().difference(resource.data.supporterUids.toSet()) == [request.auth.uid].toSet()
+            && resource.data.supporterUids.toSet().difference(request.resource.data.supporterUids.toSet()).size() == 0)
+          ||
+          (resource.data.supporterUids.toSet().difference(request.resource.data.supporterUids.toSet()) == [request.auth.uid].toSet()
+            && request.resource.data.supporterUids.toSet().difference(resource.data.supporterUids.toSet()).size() == 0)
+        );
+      allow delete: if false;
+    }
+  }
+}
